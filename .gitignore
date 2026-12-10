@@ -1,0 +1,15 @@
+# 构建产物：源码可重建，不入库
+# 产物名 axon_v<X.Y.Z>_<YYYYMMDD>_<平台>_<架构>[.exe]，见 AGENTS.md「产物约定」
+/target/*
+*.test
+coverage.out
+*.dmp
+
+# 排查产物：含真实主机名、账号、内网 IP，不入库
+/target/artifacts/
+
+# 续传中间态
+*.part
+
+# 本地临时产物：脚本、日志、导出、中转文件一律放 .tmp/<task>/
+/.tmp/
