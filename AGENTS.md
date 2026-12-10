@@ -29,7 +29,8 @@ axon/
 │   └── controller/          控制端调度（controller.go / commands.go）
 ├── target/                  构建产物（不入库）与排查输出 target/artifacts/
 ├── docs/                    历史设计方案与排查记录
-├── README.md                完整项目文档
+├── README.md                English README（默认）
+├── README_zh.md             简体中文文档
 ├── CHANGELOG.md             版本变更日志
 ├── SKILL.md                 面向 AI Agent 的操作手册
 └── go.mod                   Go 1.20+，零外部依赖

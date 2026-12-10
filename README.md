@@ -2,57 +2,59 @@
 
 # Axon
 
-**轻量、单文件、零依赖的跨平台 Windows 自动化运维与排查通道工具**
+**A Lightweight, Single-Binary, Zero-Dependency Cross-Platform Windows Operations & Diagnostics Channel**
+
+English | [简体中文](README_zh.md)
 
 [![Version](https://img.shields.io/badge/version-v0.4.0-0052a8?style=flat-square)](CHANGELOG.md)
 [![Go](https://img.shields.io/badge/Go-1.20%2B%20Zero--Deps-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
-[![Crypto](https://img.shields.io/badge/Transport-X25519%20%2B%20AES--256--GCM-1f2937?style=flat-square)](#安全与防护)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6?style=flat-square)](#构建与验证)
+[![Crypto](https://img.shields.io/badge/Transport-X25519%20%2B%20AES--256--GCM-1f2937?style=flat-square)](#security-and-safeguards)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6?style=flat-square)](#build-and-verification)
 
-[核心特点](#核心特点) · [架构与协议](#架构与协议) · [快速上手](#快速上手) · [功能与参数](#功能与参数) · [安全与防护](#安全与防护) · [构建与验证](#构建与验证) · [目录结构](#目录结构) · [常见问题](#常见问题)
+[Key Features](#key-features) · [Architecture & Protocol](#architecture-and-protocol) · [Quick Start](#quick-start) · [Flags & Commands](#flags-and-commands) · [Security & Safeguards](#security-and-safeguards) · [Build & Verification](#build-and-verification) · [Project Structure](#project-structure) · [Troubleshooting](#troubleshooting)
 
 </div>
 
 ---
 
-**Axon** 是一款基于纯 Go 标准库构建的单文件运维与排查通道工具，单一可执行文件内置四种运行模式（正向 `bind` / `connect`、反向 `agent` / `listen`），面向批量巡检、授权取证与自动化脚本编排。目标机支持 **Windows 7 / Server 2008 R2 至 Windows 11 / Server 2022+**，控制端原生支持 **Windows / macOS / Linux**，无任何第三方依赖或运行时要求。
+**Axon** is a single-binary remote operations and diagnostics channel built exclusively with the Go standard library. One executable supports all four operational modes (forward `bind` / `connect` and reverse `agent` / `listen`) for automated fleet inspection, authorized incident triage, and scripted workflows. The target agent supports **Windows 7 / Server 2008 R2 through Windows 11 / Server 2022+**, while the controller runs natively on **Windows, macOS, and Linux** with zero third-party libraries or external runtimes.
 
-- 当前版本：`v0.4.0`（变更记录见 [CHANGELOG.md](CHANGELOG.md)）
-- 面向 AI Agent 的速查操作手册见 [SKILL.md](SKILL.md)，开发与维护约定见 [AGENTS.md](AGENTS.md)
-- **合规声明**：本工具仅用于已获明确授权的资产自查、系统排障与安全验证。
-
----
-
-## 核心特点
-
-- **单文件四模式，零依赖跨平台**：同一二进制覆盖正向与反向两种组网方向；全项目仅使用 Go 1.20+ 标准库，无 CGO / 第三方库负担，可单命令交叉编译 Windows（`amd64` / `386`）、macOS（`arm64` / `amd64`）与 Linux 控制端。
-- **可选前向安全加密与来源白名单**：通过 `-secret`（或环境变量 `AXON_SECRET`）启用 **X25519 临时密钥协商 + HMAC-SHA256 双向认证 + AES-256-GCM 流加密**，防止明文泄露与未授权接入；配合 `-allow` 限制来源 IP / CIDR，未配置 `-secret` 且监听非回环地址时自动输出安全警告，同时保持向后兼容。
-- **连接即画像，多会话并发调度**：目标机连入后自动上报主机名、域/用户、提权状态与完整性级别、系统版本与构建号、架构、工作目录与开机时间；控制端支持多会话管理（`!sessions` / `!use`）、并发群控（`!all`）以及空闲心跳 + 执行期 `MsgBusy` 续期机制。
-- **有界内存大输出与进程树清理**：命令输出采用流式落盘缓冲，超出 `-max-output`（默认 `4 MiB`）时即时溢写至临时文件，避免大日志撑爆内存；命令超时或进程退出时通过 **Windows Job Object（`KILL_ON_JOB_CLOSE`）** 递归终止整个子进程树，彻底消除孤儿进程与管道挂起。
-- **高吞吐断点续传与流式校验**：帧写入合并缓冲（`256 KiB` 分块 + `256 KiB` 磁盘缓冲），支持上传/下载 `.part` 断点续传、跨平台文件名防目录穿越清洗，以及从零传输时的**流式在线 SHA-256 校验**（省去落盘后二次全文件读盘）。
-- **脚本落盘执行与编码自修复**：`!run` 将 `.ps1` / `.cmd` 整块传输至目标机临时文件执行并自动清理，避开复杂命令行触发的策略拦截与长度限制；落盘 `.ps1` 时自动为无 BOM 的合法 UTF-8 脚本补齐 UTF-8 BOM，解决 PowerShell 5.1 中文截断问题；输出统一经 `DecodeToUTF8` 处理（兼容 UTF-16 BOM / UTF-8 / 系统 OEM / ANSI 代码页）。
-- **被控端透明审计与三层误删防护**：被控端默认开启实时执行明细与 JSONL 落盘（含控制端上报的操作人标识），并内置三层防手滑机制——命令/脚本高危动词与路径归一化预检、上传覆盖前自动时间戳备份（失败拒收）、以及 `-readonly` 只读硬模式。
-- **面向脚本与 AI 的自动化接口**：支持 `-exec` / `-exec-file` 批处理执行、`-json` 单行结构化事件流与 `-log` 独立 JSONL 审计日志，方便被 CI、运维脚本或 AI Agent 直接驱动与复核。
+- Current Version: `v0.4.0` (see [CHANGELOG.md](CHANGELOG.md))
+- AI Agent operational handbook: [SKILL.md](SKILL.md) · Engineering guidelines: [AGENTS.md](AGENTS.md)
+- **Authorization Notice**: Use this tool strictly on assets where you have explicit authorization for diagnostics, operations, or security verification.
 
 ---
 
-## 架构与协议
+## Key Features
 
-### 分层架构
+- **Single Binary, Four Modes, Zero Dependencies**: One executable covers both forward and reverse connectivity. Built strictly on Go 1.20+ standard library packages with no CGO or external dependencies, enabling one-command cross-compilation for Windows (`amd64` / `386`), macOS (`arm64` / `amd64`), and Linux controllers.
+- **Optional Forward-Secret Encryption & IP Allowlist**: Enabling `-secret` (or the `AXON_SECRET` environment variable) activates **ephemeral X25519 key exchange + mutual HMAC-SHA256 authentication + AES-256-GCM record encryption** with monotonic sequence numbers. Pair with `-allow` for source IP/CIDR filtering; non-loopback listeners without `-secret` emit explicit security warnings while maintaining backward compatibility.
+- **Instant Host Profiling & Multi-Session Concurrency**: Targets immediately report hostname, domain/user, elevation & integrity level, OS name/build, architecture, working directory, and boot time upon connecting. Controllers support multi-session management (`!sessions` / `!use`), parallel broadcast (`!all`), idle heartbeats, and execution-time `MsgBusy` keepalives.
+- **Bounded-Memory Output Spilling & Process-Tree Cleanup**: Command outputs exceeding `-max-output` (default `4 MiB`) spill directly to a temporary file in O(1) memory instead of buffering huge logs in RAM. Timed-out or cancelled commands terminate the entire child process tree via a **Windows Job Object (`KILL_ON_JOB_CLOSE`)**, eliminating orphaned processes and hung pipes.
+- **High-Throughput Resumable Transfers & Online SHA-256**: Coalesced buffered frame writes (`256 KiB` chunks + `256 KiB` disk buffering), `.part` resumable upload/download, cross-platform filename sanitization against path traversal, and **inline streaming SHA-256 verification** on fresh transfers (avoiding a redundant full-file disk read).
+- **Script Staging & Encoding Auto-Repair**: `!run` transfers `.ps1` / `.cmd` scripts to a temporary file on the target and cleans up after execution, avoiding command-line length limits and EDR/SRP inline-command blocks. Valid UTF-8 `.ps1` scripts automatically receive a UTF-8 BOM so PowerShell 5.1 never truncates non-ASCII text; all command output passes through `DecodeToUTF8` (UTF-16 BOM / UTF-8 / OEM / ANSI).
+- **Transparent Target-Side Tracing & 3-Layer Delete Guard**: Targets print live execution traces and write JSONL audit logs (including controller operator identity) by default, backed by three accident-prevention layers: normalized path/verb pre-checks (`-guard`), automatic timestamped backup before upload overwrite (rejecting the upload if backup fails), and strict `-readonly` mode.
+- **Script & AI Automation Ready**: Built-in `-exec` / `-exec-file` batch execution, `-json` single-line JSONL event streaming, and `-log` independent audit logging for CI pipelines, scripts, and AI agents.
 
-包依赖严格单向，控制端路径保持完全平台无关，Windows 专有能力通过 `*_windows.go` / `*_other.go` 构建标签隔离：
+---
+
+## Architecture and Protocol
+
+### Layered Architecture
+
+Dependencies flow strictly in one direction. Controller packages stay completely platform-agnostic, with Windows-only code isolated behind `*_windows.go` / `*_other.go` build tags:
 
 ```mermaid
 flowchart LR
-    CLI["cmd/axon<br/>参数解析 / 信号控制 / 模式分发"]
-    CTL["internal/controller<br/>会话调度 / 命令分发 / 心跳"]
-    SESS["internal/session<br/>单连接状态 / 续传 / 忙信号"]
-    AGENT["internal/agent (Windows)<br/>命令与脚本执行 / Job 清理 / 文件收发"]
-    PROTO["internal/proto<br/>缓冲帧编解码 / 载荷打包"]
+    CLI["cmd/axon<br/>Flags / Signals / Mode Dispatch"]
+    CTL["internal/controller<br/>Session Scheduling / Dispatch / Heartbeat"]
+    SESS["internal/session<br/>Per-Conn State / Resume / Busy Refresh"]
+    AGENT["internal/agent (Windows)<br/>Exec / Spill / Job Cleanup / Transfers"]
+    PROTO["internal/proto<br/>Buffered Framing / Payload Packing"]
     TRANS["internal/transport<br/>X25519+AES-256-GCM / AllowList"]
-    GUARD["internal/guard<br/>路径归一化 / 预检 / 只读白名单"]
-    TRACE["internal/trace & emit<br/>控制台渲染 / JSONL 审计"]
-    BASE["internal/hello & winutil & progress<br/>画像 / 编码转换 / 进度条"]
+    GUARD["internal/guard<br/>Path Normalization / Guard / ReadOnly"]
+    TRACE["internal/trace & emit<br/>Console Rendering / JSONL Audit"]
+    BASE["internal/hello & winutil & progress<br/>Profiling / Decoding / Progress Bar"]
 
     CLI --> CTL
     CLI --> AGENT
@@ -68,102 +70,102 @@ flowchart LR
     AGENT --> BASE
 ```
 
-### 线协议与时序
+### Wire Protocol & Sequence
 
-TCP 承载（启用 `-secret` 时先完成 `AXN1` 握手并套上 AES-256-GCM 记录层），应用帧格式固定为 `1 字节类型 + 8 字节大端长度 + 正文`，单帧上限 `8 MiB`：
+Transport runs over TCP (wrapped with the `AXN1` handshake + AES-256-GCM record layer when `-secret` is configured). Application frames use `1-byte type + 8-byte big-endian length + payload`, with an `8 MiB` maximum frame size:
 
-| 类型 | 名称 | 方向 | 载荷格式 |
+| Type | Name | Direction | Payload |
 |---|---|---|---|
-| `0x01` | `CmdReq` | 控制端 → agent | UTF-8 命令行 |
-| `0x02` | `CmdResp` | agent → 控制端 | `exit(int32)` + `out{u32,len}` + `err{u32,len}` |
-| `0x10` | `PullReq` | 控制端 → agent | UTF-8 远端路径 |
-| `0x11` | `FileStart` | 双向 | `name{u32,len}` + `size(u64)` + `hashFlag(u8)` + `[sha256 32B]` |
-| `0x12` | `FileChunk` | 双向 | 文件分块原始字节（默认 `256 KiB` / 块） |
-| `0x13` | `FileEnd` | 双向 | 空 |
-| `0x14` | `ResumeAck` | agent → 控制端 | `offset(u64)` |
-| `0x15` | `ResumeReq` | 控制端 → agent | `offset(u64)` |
-| `0x30` | `Status` | 双向 | `ok(u8)` + `msg{u32,len}` |
-| `0x40` | `SetCwd` | 控制端 → agent | UTF-8 目标目录（空串为查询当前目录） |
-| `0x50` | `Hello` | agent → 控制端 | JSON（`HelloInfo` 环境画像） |
-| `0x51` | `CtrlHello` | 控制端 → agent | JSON（`CtrlInfo` 操作人身份，仅对 `0.2.0+` 发送） |
-| `0x60` | `Ping` | 控制端 → agent | 空 |
-| `0x61` | `Pong` | agent → 控制端 | 空 |
-| `0x62` | `Busy` | agent → 控制端 | 空（长命令执行期间每 5 秒发送一次） |
-| `0x70` | `RunScript` | 控制端 → agent | `interp(u8)` + 脚本文本 |
+| `0x01` | `CmdReq` | Controller → Agent | UTF-8 command line |
+| `0x02` | `CmdResp` | Agent → Controller | `exit(int32)` + `out{u32,len}` + `err{u32,len}` |
+| `0x10` | `PullReq` | Controller → Agent | UTF-8 remote file path |
+| `0x11` | `FileStart` | Bidirectional | `name{u32,len}` + `size(u64)` + `hashFlag(u8)` + `[sha256 32B]` |
+| `0x12` | `FileChunk` | Bidirectional | Raw file chunk bytes (default `256 KiB` / chunk) |
+| `0x13` | `FileEnd` | Bidirectional | Empty |
+| `0x14` | `ResumeAck` | Agent → Controller | `offset(u64)` |
+| `0x15` | `ResumeReq` | Controller → Agent | `offset(u64)` |
+| `0x30` | `Status` | Bidirectional | `ok(u8)` + `msg{u32,len}` |
+| `0x40` | `SetCwd` | Controller → Agent | UTF-8 target directory (empty queries current cwd) |
+| `0x50` | `Hello` | Agent → Controller | JSON (`HelloInfo` host profile) |
+| `0x51` | `CtrlHello` | Controller → Agent | JSON (`CtrlInfo` operator identity, sent to `0.2.0+` agents) |
+| `0x60` | `Ping` | Controller → Agent | Empty |
+| `0x61` | `Pong` | Agent → Controller | Empty |
+| `0x62` | `Busy` | Agent → Controller | Empty (sent every 5 s while a command is running) |
+| `0x70` | `RunScript` | Controller → Agent | `interp(u8)` + script content |
 
 ```mermaid
 sequenceDiagram
-    participant C as 控制端 (listen / connect)
-    participant A as 目标机 (agent / bind)
+    participant C as Controller (listen / connect)
+    participant A as Target (agent / bind)
 
-    opt 启用 -secret / AXON_SECRET
+    opt When -secret / AXON_SECRET is set
         C->>A: X25519 Hello + Nonce
         A->>C: X25519 Hello + Nonce
         C->>A: HMAC-SHA256 ClientAuth
         A->>C: HMAC-SHA256 ServerAuth
-        Note over C,A: 派生双向 AES-256-GCM 密钥与 IV
+        Note over C,A: Derive directional AES-256-GCM keys & IVs
     end
-    A->>C: 0x50 Hello (环境画像 JSON)
-    C->>A: 0x51 CtrlHello (操作人身份 JSON, 0.2.0+)
+    A->>C: 0x50 Hello (Host Profile JSON)
+    C->>A: 0x51 CtrlHello (Operator Identity JSON, 0.2.0+)
     C->>A: 0x01 CmdReq / 0x70 RunScript
-    loop 长命令每 5s
-        A-->>C: 0x62 Busy (刷新控制端读超时)
+    loop Every 5s during long commands
+        A-->>C: 0x62 Busy (refreshes controller read deadline)
     end
     A->>C: 0x02 CmdResp (exit + stdout + stderr)
 ```
 
-- **上传时序**：`FileStart` → `ResumeAck` → `FileChunk...` → `FileEnd` → `Status`
-- **下载时序**：`PullReq` → `FileStart` → `ResumeReq` → `FileChunk...` → `FileEnd`
+- **Upload flow**: `FileStart` → `ResumeAck` → `FileChunk...` → `FileEnd` → `Status`
+- **Download flow**: `PullReq` → `FileStart` → `ResumeReq` → `FileChunk...` → `FileEnd`
 
 ---
 
-## 快速上手
+## Quick Start
 
-### 模式与平台分工
+### Modes & Platform Support
 
-| 组网方向 | 目标机模式 | 控制端模式 | 适用场景 |
+| Direction | Target Mode | Controller Mode | When to Use |
 |---|---|---|---|
-| **正向** | `-mode bind` | `-mode connect -server <目标IP>` | 控制端可直达目标端口、允许放行入站 |
-| **反向** | `-mode agent -server <控制端IP>` | `-mode listen` | 目标机可主动出网、不希望开放目标入站端口 |
+| **Forward** | `-mode bind` | `-mode connect -server <target-ip>` | Controller can reach target directly and inbound port is allowed |
+| **Reverse** | `-mode agent -server <controller-ip>` | `-mode listen` | Target has outbound connectivity without opening an inbound port |
 
-| 角色 | Windows | macOS / Linux |
+| Role | Windows | macOS / Linux |
 |---|---|---|
-| 控制端（`listen` / `connect`） | 支持 | 支持 |
-| 目标机（`agent` / `bind`） | 支持 | 不支持（启动即报错退出） |
+| Controller (`listen` / `connect`) | Supported | Supported |
+| Target (`agent` / `bind`) | Supported | Not supported (exits with error) |
 
-### 推荐方式：启用加密与来源白名单
+### Recommended Setup: Encryption + Source Allowlist
 
-推荐通过环境变量 `AXON_SECRET` 传递预共享密钥，避免密钥出现在进程命令行或命令历史中。
+Pass the pre-shared key via `AXON_SECRET` so it never appears in process command lines or shell history.
 
-**正向连接（目标机监听，控制端连入）：**
+**Forward mode (target listens, controller connects):**
 
 ```powershell
-# 目标机（Windows）
+# Target (Windows)
 $env:AXON_SECRET = 'replace-with-strong-secret'
 .\axon.exe -mode bind -bind 0.0.0.0 -port 4444 -allow 10.0.0.0/24 -checksum
 ```
 
 ```powershell
-# 控制端（Windows PowerShell）
+# Controller (Windows PowerShell)
 $env:AXON_SECRET = 'replace-with-strong-secret'
-.\axon.exe -mode connect -server <目标IP> -port 4444 -checksum -out-dir .\downloads
+.\axon.exe -mode connect -server <target-ip> -port 4444 -checksum -out-dir .\downloads
 ```
 
-**反向连接（控制端监听，目标机回连）：**
+**Reverse mode (controller listens, target connects back):**
 
 ```bash
-# 控制端（macOS / Linux）
+# Controller (macOS / Linux)
 export AXON_SECRET='replace-with-strong-secret'
 ./axon -mode listen -port 4444 -allow 10.0.0.0/24 -out-dir ./downloads
 ```
 
 ```powershell
-# 目标机（Windows）
+# Target (Windows)
 $env:AXON_SECRET = 'replace-with-strong-secret'
-.\axon.exe -mode agent -server <控制端IP> -port 4444
+.\axon.exe -mode agent -server <controller-ip> -port 4444
 ```
 
-连接成功后控制端立即打印目标机画像：
+Upon connection, the controller immediately prints the target profile:
 
 ```text
 [+] 会话 #1 上线：workstation-01（CORP\alice，管理员(已提权)）Windows 11/Server2022+ 10.0.22631 | amd64
@@ -171,116 +173,116 @@ $env:AXON_SECRET = 'replace-with-strong-secret'
     对端 10.0.0.15:52344 | 本地时间 2026-12-10 10:00:00 | 开机 2026-12-08 09:15:00
 ```
 
-### 非交互批处理与 JSON 自动化
+### Non-Interactive Batch & JSON Automation
 
 ```powershell
-# 逐条传入指令并记录审计日志
-.\axon.exe -mode connect -server <目标IP> -port 4444 -json -log .\audit.jsonl `
+# Run inline commands with JSONL stdout and audit logging
+.\axon.exe -mode connect -server <target-ip> -port 4444 -json -log .\audit.jsonl `
     -exec 'whoami' `
     -exec '!cd C:\Windows' `
     -exec 'ps: Get-Date'
 
-# 从文件批量执行（一行一条，# 开头为注释，容忍 UTF-8 BOM）
-.\axon.exe -mode connect -server <目标IP> -port 4444 -exec-file .\cmds.txt
+# Run commands from a file (one per line, # comments, UTF-8 BOM tolerant)
+.\axon.exe -mode connect -server <target-ip> -port 4444 -exec-file .\cmds.txt
 ```
 
-macOS / Linux 下传入 `-exec` 时建议使用单引号包裹，避免 Shell 提前展开 `$`、`!` 与反引号：
+On macOS / Linux, wrap `-exec` values in single quotes to prevent shell expansion of `$`, `!`, and backticks:
 
 ```bash
-./axon -mode connect -server <目标IP> -port 4444 -json -log ./audit.jsonl \
+./axon -mode connect -server <target-ip> -port 4444 -json -log ./audit.jsonl \
     -exec 'whoami' -exec 'ps: Get-Date' -exec '!cd C:\Windows'
 ```
 
 ---
 
-## 功能与参数
+## Flags and Commands
 
-### 通用与安全参数
+### Common & Security Flags
 
-| 参数 | 默认值 | 说明 |
+| Flag | Default | Description |
 |---|---|---|
-| `-mode` | `listen` | 运行模式：`listen` / `agent` / `bind` / `connect` |
-| `-port` | `4444` | 通信端口（四种模式共用） |
-| `-bind` | `0.0.0.0` | `listen` / `bind` 模式监听地址 |
-| `-server` | — | `agent` / `connect` 模式对端 IP 或主机名 |
-| `-secret` | 空 | 传输加密与双向认证预共享密钥；留空时自动读取 `AXON_SECRET`，均为空时走明文兼容模式 |
-| `-allow` | 不限 | `listen` / `bind` 模式允许连入的来源 IP / CIDR（支持逗号分隔或重复传入） |
-| `-checksum` | `false` | 传输文件时校验 SHA-256（两端均开启生效） |
-| `-version` | `false` | 打印当前版本号并退出 |
+| `-mode` | `listen` | Operational mode: `listen` / `agent` / `bind` / `connect` |
+| `-port` | `4444` | TCP port shared across all four modes |
+| `-bind` | `0.0.0.0` | Listen address (`listen` / `bind`) |
+| `-server` | — | Peer IP or hostname (`agent` / `connect`) |
+| `-secret` | empty | Pre-shared key for mutual auth & AES-256-GCM encryption; falls back to `AXON_SECRET`; plaintext compatibility mode when both are empty |
+| `-allow` | unrestricted | Allowed source IP/CIDR list for `listen` / `bind` (comma-separated or repeatable) |
+| `-checksum` | `false` | Verify file transfers with SHA-256 (must be enabled on both sides) |
+| `-version` | `false` | Print version and exit |
 
-### 目标机参数（`agent` / `bind`）
+### Target Flags (`agent` / `bind`)
 
-| 参数 | 默认值 | 说明 |
+| Flag | Default | Description |
 |---|---|---|
-| `-once` | `false` | 仅 `agent`：只连接一次，断开即退出 |
-| `-retry` | `5` | 仅 `agent`：断线重连间隔（秒） |
-| `-cmd-timeout` | `0` | 单条命令超时秒数，`0` 表示不限制；超时后自动终止整个子进程树 |
-| `-no-scripts` | `false` | 禁用 `!run` 脚本落盘执行 |
-| `-max-output` | `4 MiB` | 命令输出超过阈值时即时流式落盘并仅返回路径提示，`0` 表示不限制 |
-| `-trace` | `true` | 在被控端控制台打印实时执行明细 |
-| `-trace-output` | `10` | 每条命令/脚本回显的最大输出行数，`0` 表示仅显示字节数 |
-| `-trace-log` | 默认文件 | 被控端明细 JSONL 路径；空串用默认文件名，`off` 关闭落盘 |
-| `-guard` | `true` | 开启删除/覆盖预检，命中受保护目录拒绝执行（退出码 `-2`） |
-| `-protect` | 内置集合 | 额外保护的目录前缀（可重复传入） |
-| `-readonly` | `false` | 只读硬模式：仅放行白名单只读命令，禁用脚本与上传 |
-| `-no-backup` | `false` | 上传覆盖目标文件时跳过自动备份（默认自动备份） |
+| `-once` | `false` | `agent` only: connect once and exit on disconnect |
+| `-retry` | `5` | `agent` only: reconnect interval in seconds |
+| `-cmd-timeout` | `0` | Per-command timeout in seconds (`0` = unlimited); kills full process tree on timeout |
+| `-no-scripts` | `false` | Disable `!run` staged script execution |
+| `-max-output` | `4 MiB` | Spill output to temp file when exceeded (`0` = unlimited) |
+| `-trace` | `true` | Print live execution trace on the target console |
+| `-trace-output` | `10` | Max preview lines printed per command/script (`0` = byte count only) |
+| `-trace-log` | auto filename | Target-side JSONL trace log path (`off` disables file logging) |
+| `-guard` | `true` | Enable destructive command/path pre-check (returns exit code `-2` when blocked) |
+| `-protect` | built-in set | Additional protected directory prefix (repeatable) |
+| `-readonly` | `false` | Hard read-only mode: allowlist read-only commands only; blocks scripts and uploads |
+| `-no-backup` | `false` | Disable automatic `.bak.<timestamp>` backup before upload overwrite |
 
-### 控制端参数（`listen` / `connect`）
+### Controller Flags (`listen` / `connect`)
 
-| 参数 | 默认值 | 说明 |
+| Flag | Default | Description |
 |---|---|---|
-| `-out-dir` | `.` | `!download` 默认本地保存目录 |
-| `-heartbeat` | `15` | 空闲会话心跳探测间隔（秒），`0` 关闭 |
-| `-hb-timeout` | `5` | 单次心跳无应答超时秒数 |
-| `-read-timeout` | `300` | 单次读超时秒数（目标机发送 `MsgBusy` 时自动刷新） |
-| `-json` | `false` | 以单行 JSONL 格式输出所有事件，便于程序或 AI 解析 |
-| `-log` | 空 | 独立追加写入 JSONL 审计日志（关闭 `-json` 时同样生效） |
-| `-operator` | `用户@主机` | 上报给被控端展示的操作人标识（仅用于审计展示，不作鉴权依据） |
-| `-exec` | — | 非交互执行单条指令（可重复传入） |
-| `-exec-file` | — | 从文件读取指令列表（追加在 `-exec` 之后） |
+| `-out-dir` | `.` | Default local download directory for `!download` |
+| `-heartbeat` | `15` | Idle session ping interval in seconds (`0` disables) |
+| `-hb-timeout` | `5` | Heartbeat response timeout in seconds |
+| `-read-timeout` | `300` | Read deadline in seconds (automatically refreshed by `MsgBusy`) |
+| `-json` | `false` | Emit single-line JSONL events to stdout |
+| `-log` | empty | Append JSONL audit events to file (works even when `-json` is off) |
+| `-operator` | `user@host` | Operator label sent to target for trace display (audit only, not auth) |
+| `-exec` | — | Non-interactive command to run (repeatable) |
+| `-exec-file` | — | Load batch commands from file (appended after `-exec`) |
 
-### 交互命令速查
+### Interactive Commands
 
-| 命令 | 说明 |
+| Command | Description |
 |---|---|
-| `<任意命令>` | 通过 `cmd.exe /C` 执行 |
-| `ps: <命令>` | 通过 `powershell.exe -NoProfile -NonInteractive -Command` 执行 |
-| `!run <本地脚本>` | 将 `.ps1` / `.cmd` / `.bat` 传至目标机临时落盘执行并清理 |
-| `!grep <模式> <远端文件>` | 在目标机通过 `findstr` 过滤文件内容（含注入字符校验） |
-| `!cd [目录]` | 切换远端工作目录；不带参数时查询当前目录 |
-| `!upload <本地> [远端]` | 上传文件（别名 `!put`），支持 `.part` 断点续传与覆盖备份 |
-| `!download <远端> [本地目录]` | 下载文件（别名 `!get`），支持 `.part` 断点续传与路径清洗 |
-| `!sessions` | 列出所有存活会话及权限、工作目录、最近活动时间（别名 `!ls`） |
-| `!use <编号>` | 切换当前活动会话（别名 `!s <编号>`） |
-| `!all <命令>` | 对所有存活会话并发执行命令 |
-| `!exit` | 结束当前会话并通知对端退出 |
-| `!quit` | 优雅关闭控制端并断开全部会话 |
-| `!help` | 显示内置命令帮助 |
+| `<command>` | Execute via `cmd.exe /C` |
+| `ps: <command>` | Execute via `powershell.exe -NoProfile -NonInteractive -Command` |
+| `!run <local-script>` | Stage `.ps1` / `.cmd` / `.bat` to target temp dir, execute, and remove |
+| `!grep <pattern> <remote-file>` | Filter remote file via `findstr` (with shell-injection validation) |
+| `!cd [dir]` | Change or query target working directory |
+| `!upload <local> [remote]` | Upload file (alias `!put`) with `.part` resume and overwrite backup |
+| `!download <remote> [local-dir]` | Download file (alias `!get`) with `.part` resume and path sanitization |
+| `!sessions` | List active sessions with elevation, cwd, and last activity (alias `!ls`) |
+| `!use <id>` | Switch active session (alias `!s <id>`) |
+| `!all <command>` | Run command concurrently across all live sessions |
+| `!exit` | Close active session and instruct target agent to exit |
+| `!quit` | Gracefully close controller and all sessions |
+| `!help` | Show built-in command reference |
 
-### 控制端 JSONL 事件流
+### Controller JSONL Events
 
-`-json` 与 `-log` 输出统一的每行单条 JSON 事件，固定包含 `ev` 与 `ts` 字段：
+Both `-json` and `-log` emit one JSON object per line with `ev` and `ts`:
 
 ```json
 {"ev":"session_up","id":1,"host":"workstation-01","user":"CORP\\alice","elevated":true,"integrity":"High","os":"Windows 11/Server2022+","arch":"amd64","cwd":"C:\\Users\\alice","ts":"2026-12-10T10:00:00+08:00"}
 {"ev":"cmd_result","ok":true,"line":"whoami","exit":0,"stdout":"corp\\alice\r\n","stderr":"","id":1,"ts":"2026-12-10T10:00:01+08:00"}
 ```
 
-事件类型包括：`listen`、`session_up`、`ctrl_identity`、`ctrl_identity_skipped`、`session_down`、`cmd_result`、`cwd`、`upload`、`download`、`sessions`、`warning`、`error`、`shutdown`。
+Event kinds: `listen`, `session_up`, `ctrl_identity`, `ctrl_identity_skipped`, `session_down`, `cmd_result`, `cwd`, `upload`, `download`, `sessions`, `warning`, `error`, `shutdown`.
 
 ---
 
-## 安全与防护
+## Security and Safeguards
 
-### 1. 传输加密与来源准入
+### 1. Transport Encryption & Access Control
 
-- **加密握手**：指定 `-secret` 或 `AXON_SECRET` 后，每次新建 TCP 连接均使用全新的临时 X25519 密钥对与 16 字节随机 Nonce 完成双向 HMAC-SHA256 认证，并派生独立方向的 AES-256-GCM 密钥与基 IV，每条记录绑定递增 64 位序列号作为 AAD 与 Nonce 掩码，具备前向安全、防篡改与防重放能力。
-- **来源白名单**：在 `listen` / `bind` 侧使用 `-allow 10.0.0.0/24` 或 `-allow 127.0.0.1,10.1.2.3`，非白名单来源在握手前即被直接断开并记录告警。
-- **兼容策略**：两端均不设置 `-secret` 时保持明文帧协议，可与历史版本互通；若监听在 `0.0.0.0` 等非回环地址且未启用 `-secret`，启动时会显式打印安全告警。
+- **Authenticated Handshake**: When `-secret` or `AXON_SECRET` is set, every TCP connection generates fresh ephemeral X25519 keys and 16-byte random nonces, performs mutual HMAC-SHA256 verification bound to the handshake transcript, and derives directional AES-256-GCM keys and IVs with monotonic 64-bit sequence AAD for forward secrecy and replay protection.
+- **IP/CIDR Allowlist**: `-allow 10.0.0.0/24` or `-allow 127.0.0.1,10.1.2.3` rejects unauthorized peers before handshake processing.
+- **Compatibility**: Omitting `-secret` on both sides keeps legacy plaintext wire compatibility; binding a non-loopback address without `-secret` emits a visible warning.
 
-### 2. 被控端透明执行明细（默认开启）
+### 2. Target-Side Execution Trace (Enabled by Default)
 
-目标机侧默认在控制台实时渲染并同步写入 `axon-agent-trace-<主机名>-<YYYYMMDD>.jsonl`（当前目录不可写时自动回退至 `%TEMP%`）：
+Targets render a real-time tree to stderr and append structured JSONL events to `axon-agent-trace-<hostname>-<YYYYMMDD>.jsonl` (falling back to `%TEMP%` if the working directory is not writable):
 
 ```text
 ┌─ 会话 #1  2026-12-10 10:05:11  来自 10.0.0.5:61975
@@ -294,43 +296,43 @@ macOS / Linux 下传入 `-exec` 时建议使用单引号包裹，避免 Shell �
 └─ 10:05:15  #1 会话结束（收到 !exit）· 操作人 alice@ctrl-host · 命令 1 · 脚本 0 · 上传 1 · 下载 0 · 心跳 0
 ```
 
-- 心跳仅累计计数，不刷屏；彩色输出仅在真实终端启用，重定向至文件/管道时自动剥离 ANSI 转义序列。
-- JSONL 事件覆盖 `session_open`、`ctrl_identity`、`cmd`、`script`、`cwd`、`upload`、`download`、`guard_block`、`error`、`session_close`。
+- Heartbeats are counted without console spam; ANSI colors activate only on real terminals.
+- JSONL events: `session_open`, `ctrl_identity`, `cmd`, `script`, `cwd`, `upload`, `download`, `guard_block`, `error`, `session_close`.
 
-### 3. 三层误删防护（默认开启）
+### 3. Three-Layer Delete Guard (Enabled by Default)
 
-| 防护层 | 开关 | 触发机制与行为 |
+| Layer | Toggle | Behavior |
 |---|---|---|
-| **第 1 层：命令与脚本预检** | `-guard`（默认开） | 对 `del`/`rd`/`rm`/`move`/`ren`/`format`/`cipher /w`/`robocopy /mir\|/purge` 及 PowerShell `Remove-Item`/`ri`/`Clear-Content`/`clc`/`Set-Content`/`sc`/`Out-File`/`Move-Item`/`mi` 等高危动词、单 `>` 覆盖重定向、管道删除与 `-EncodedCommand` 解码明文做路径归一化比对（展开 `%VAR%` / `$env:VAR` / `~` / `$HOME`，剥离 `\\?\` 扩展前缀，解析相对路径与盘根相对路径），命中保护目录、盘符根或 `cd` 混拼时拒绝执行（退出码 `-2`） |
-| **第 2 层：上传覆盖自动备份** | 默认开（`-no-backup` 关闭） | 目标文件已存在时，先重命名为 `<原名>.bak.<YYYYMMDDHHMMSS>`（同秒重名自动递增 `-1`…`-9`）；若备份失败则直接拒收，绝不覆盖原文件 |
-| **第 3 层：只读硬模式** | `-readonly`（默认关） | 仅放行只读命令白名单，禁止一切 Shell 拼接与重定向元字符（`& && \|\| \| > >> < ; \` $()` 与换行），全局禁用 `!run` 与 `!upload` |
+| **Layer 1: Command & Script Pre-Check** | `-guard` (default on) | Inspects destructive verbs (`del`, `rd`, `rm`, `move`, `ren`, `format`, `cipher /w`, `robocopy /mir\|/purge`, PowerShell `Remove-Item`/`ri`/`Clear-Content`/`clc`/`Set-Content`/`sc`/`Out-File`/`Move-Item`/`mi`), single-`>` truncation, piped deletions, and decoded `-EncodedCommand` payloads against normalized paths (expanding `%VAR%`/`$env:VAR`/`~`/`$HOME`, stripping `\\?\`, resolving relative & drive-root paths). Blocks matches against protected directories, drive roots, or `cd`+delete mixes with exit code `-2`. |
+| **Layer 2: Upload Overwrite Backup** | Default on (`-no-backup` disables) | Renames existing destination files to `<name>.bak.<YYYYMMDDHHMMSS>` (auto-incrementing `-1`…`-9` on same-second collisions); rejects the upload if backup fails. |
+| **Layer 3: Hard Read-Only Mode** | `-readonly` (default off) | Allows only allowlisted read-only commands, blocks shell metacharacters (`& && \|\| \| > >> < ; \` $()` and newlines), and disables `!run` and `!upload`. |
 
-默认受保护目录：`%USERPROFILE%\Desktop`、`Documents`、`Pictures`、`Downloads` 与 `C:\Windows`，可通过 `-protect` 追加任意目录前缀。
+Built-in protected directories: `%USERPROFILE%\Desktop`, `Documents`, `Pictures`, `Downloads`, and `C:\Windows` (extendable via repeatable `-protect`).
 
-> **安全边界说明**：命令预检属于防手滑的启发式防护，无法阻止变量拼接、外部程序内部删除等刻意绕过手段。对关键主机需要强隔离时，请结合操作系统的受限账户、NTFS 只读权限与卷影副本（VSS）。
+> **Security Boundary**: Command pre-checking is a heuristic anti-mistake safeguard, not an adversarial sandbox. For strict enforcement, run the agent under a least-privilege account with read-only NTFS ACLs and Volume Shadow Copy (VSS).
 
 ---
 
-## 构建与验证
+## Build and Verification
 
-### 环境要求
+### Requirements
 
-- **Go 工具链**：`Go 1.20+`（零外部依赖，支持完全离线编译）
-- **Windows 10 / 11 / Server 2016+ 目标机**：使用任意最新 Go（如 Go 1.27+）直接编译
-- **Windows 7 / 8 / Server 2008 R2 / 2012 R2 目标机**：**必须使用 Go 1.20.x 编译（包含 `amd64` 与 `386`）**。Go 1.21+ 编译的 PE 子系统版本为 `10.0`，且 Go 1.24+ 运行时依赖 `bcryptprimitives.dll!ProcessPrng`，在 Server 2012 R2（NT 6.3）上会被系统加载器直接拒绝。
+- **Go Toolchain**: `Go 1.20+` (zero external dependencies, supports fully offline builds)
+- **Windows 10 / 11 / Server 2016+ Targets**: Build with any recent Go release (e.g., Go 1.27+)
+- **Windows 7 / 8 / Server 2008 R2 / 2012 R2 Targets**: **Must be built with Go 1.20.x (both `amd64` and `386`)**. Binaries built with Go 1.21+ set PE `MajorSubsystemVersion = 10.0` (and Go 1.24+ imports `bcryptprimitives.dll!ProcessPrng`), which Windows Server 2012 R2 (NT 6.3) rejects at load time.
 
-### 构建命令
+### Build Commands
 
-产物统一输出至 `target/`，命名格式 `axon_v<版本>_<YYYYMMDD>_<平台>_<架构>[.exe]`：
+Artifacts are written to `target/` using `axon_v<version>_<YYYYMMDD>_<os>_<arch>[.exe]`:
 
 ```powershell
 $v = '0.4.0'
 $d = (Get-Date -Format 'yyyyMMdd')
 
-# 1. Windows 10 / 11 / Server 2016+（当前系统 Go）
+# 1. Windows 10 / 11 / Server 2016+ (system Go)
 go build -trimpath -ldflags "-s -w" -o "target/axon_v${v}_${d}_windows_amd64.exe" ./cmd/axon
 
-# 2. Windows 7 / Server 2008 R2 / 2012 R2 兼容版（需本机准备 Go 1.20.x，替换 <GO120_ROOT>）
+# 2. Windows 7 / Server 2008 R2 / 2012 R2 compatible builds (replace <GO120_ROOT>)
 $env:GOROOT = '<GO120_ROOT>'
 $env:GOOS   = 'windows'
 $go120 = Join-Path $env:GOROOT 'bin\go.exe'
@@ -338,7 +340,7 @@ $env:GOARCH = 'amd64'; & $go120 build -trimpath -ldflags "-s -w" -o "target/axon
 $env:GOARCH = '386';   & $go120 build -trimpath -ldflags "-s -w" -o "target/axon_v${v}_${d}_windows_386.exe" ./cmd/axon
 Remove-Item Env:\GOARCH, Env:\GOOS, Env:\GOROOT
 
-# 3. macOS / Linux 控制端（交叉编译，需确保已清理上方 GOROOT）
+# 3. macOS / Linux controllers (ensure GOROOT is cleared first)
 $env:GOOS = 'darwin'
 $env:GOARCH = 'arm64'; go build -trimpath -ldflags "-s -w" -o "target/axon_v${v}_${d}_macos_arm64" ./cmd/axon
 $env:GOARCH = 'amd64'; go build -trimpath -ldflags "-s -w" -o "target/axon_v${v}_${d}_macos_amd64" ./cmd/axon
@@ -347,27 +349,27 @@ $env:GOARCH = 'amd64'; go build -trimpath -ldflags "-s -w" -o "target/axon_v${v}
 Remove-Item Env:\GOOS, Env:\GOARCH
 ```
 
-### 单元测试与跨平台校验
+### Unit Tests & Cross-Platform Checks
 
 ```powershell
-# 运行全部 10 个测试包的单元与内存管道端到端测试（不占用真实端口）
+# Run all 10 test packages (in-memory net.Pipe + t.TempDir, no real listening ports)
 go test -count=1 ./...
 
-# 跨平台静态检查与编译校验
+# Cross-platform vet and build verification
 go vet ./...
 $env:GOOS = 'darwin'; $env:GOARCH = 'arm64'; go vet ./...; go build ./...
 $env:GOOS = 'linux';  $env:GOARCH = 'amd64'; go vet ./...; go build ./...
 Remove-Item Env:\GOOS, Env:\GOARCH
 ```
 
-### 本地端到端验证
+### Local End-to-End Verification
 
 ```powershell
-# 终端 1：模拟目标机
+# Terminal 1: Target
 $env:AXON_SECRET = 'dev-test-key'
 .\target\axon.exe -mode bind -bind 127.0.0.1 -port 4599 -allow 127.0.0.1 -checksum -max-output 1000
 
-# 终端 2：控制端
+# Terminal 2: Controller
 $env:AXON_SECRET = 'dev-test-key'
 .\target\axon.exe -mode connect -server 127.0.0.1 -port 4599 -checksum `
     -exec 'whoami' `
@@ -378,52 +380,53 @@ $env:AXON_SECRET = 'dev-test-key'
 
 ---
 
-## 目录结构
+## Project Structure
 
 ```text
 axon/
 ├── cmd/axon/
-│   ├── main.go                 入口：参数解析、环境变量密钥读取、信号优雅退出与模式分发
-│   ├── agent_flags.go          目标机模式入参载体（平台无关）
-│   ├── agent_mode_windows.go   Windows 目标机模式分发
-│   └── agent_mode_other.go     非 Windows 平台目标机模式报错兜底
+│   ├── main.go                 Entry point: flags, env secret fallback, signal shutdown, mode dispatch
+│   ├── agent_flags.go          Platform-neutral agent/bind flag struct
+│   ├── agent_mode_windows.go   Windows target mode dispatcher
+│   └── agent_mode_other.go     Non-Windows target mode guard error
 ├── internal/
-│   ├── transport/              X25519 + HMAC-SHA256 + AES-256-GCM 传输加密与 IP/CIDR 白名单
-│   ├── proto/                  带缓冲帧编解码、载荷打包、总帧长保护与流式 SHA-256
-│   ├── hello/                  环境画像与控制端身份编解码（collect_windows.go 仅 Windows）
-│   ├── winutil/                Win32 编码解码、参数转义、Job Object 进程树管理、终端检测
-│   ├── guard/                  误删防护：策略引擎（guard.go）、词法解析（parse.go）、路径归一化（path.go）
-│   ├── agent/                  Windows 目标机：会话循环（agent.go）、执行与溢写（exec.go）、传输与备份（transfer.go）
-│   ├── session/                控制端单连接会话、原子状态、断点续传、在线校验与忙信号处理
-│   ├── controller/             控制端事件循环、心跳探测（controller.go）与交互命令分发（commands.go）
-│   ├── emit/                   控制端统一输出抽象（人类可读 / JSONL / 审计日志）
-│   ├── trace/                  被控端执行明细控制台渲染与 JSONL 审计
-│   └── progress/               终端传输进度条与字节格式化
-├── docs/                       历史设计方案与排查记录
-├── target/                     构建产物（不入库）与排查输出 artifacts/
-├── go.mod                      Go 模块声明（go 1.20，零外部依赖）
-├── README.md                   项目主文档
-├── CHANGELOG.md                版本变更记录
-├── SKILL.md                    面向 AI Agent 的操作手册
-└── AGENTS.md                   开发、构建与产物规范
+│   ├── transport/              X25519 + HMAC-SHA256 + AES-256-GCM encryption & IP/CIDR allowlist
+│   ├── proto/                  Buffered framing, payload codecs, max-frame cap, streaming SHA-256
+│   ├── hello/                  Host profile & controller identity codecs (collect_windows.go Windows-only)
+│   ├── winutil/                Win32 decoding, arg escaping, Job Object tree cleanup, TTY detection
+│   ├── guard/                  Delete guard: policy (guard.go), lexer (parse.go), path normalizer (path.go)
+│   ├── agent/                  Windows target: session loop (agent.go), exec/spill (exec.go), transfers (transfer.go)
+│   ├── session/                Controller session state, resume, online SHA-256, busy refresh
+│   ├── controller/             Event loop & heartbeats (controller.go), command dispatch (commands.go)
+│   ├── emit/                   Unified controller output (human / JSONL / audit log)
+│   ├── trace/                  Target execution trace console renderer & JSONL logger
+│   └── progress/               Terminal transfer progress bar & byte formatter
+├── docs/                       Historical design plans and investigation notes
+├── target/                     Build artifacts (gitignored) & local artifacts/
+├── go.mod                      Go module definition (go 1.20, zero external dependencies)
+├── README.md                   English README (default)
+├── README_zh.md                Simplified Chinese README
+├── CHANGELOG.md                Release changelog
+├── SKILL.md                    AI Agent operational handbook
+└── AGENTS.md                   Development, build, and artifact conventions
 ```
 
 ---
 
-## 常见问题
+## Troubleshooting
 
-| 问题 / 现象 | 原因与处理方式 |
+| Symptom / Issue | Cause & Resolution |
 |---|---|
-| **Windows Server 2012 R2 上双击无反应 / 无法执行** | 使用了 Go 1.21+ 编译 `amd64` 产物（PE 子系统 10.0）。改用 Go 1.20.x 重新编译 `amd64` 或 `386` 产物即可。 |
-| **`GOROOT` 版本错乱报错** | 全局 `GOROOT` 指向新版 Go 时直接调用 1.20 的 `go.exe` 会报 `compile version mismatch`。构建旧系统产物前临时设置 `$env:GOROOT`，编完立刻 `Remove-Item Env:\GOROOT`。 |
-| **连接 `127.0.0.1` 出现 `proxy_redirect` 警告** | 本机透明代理接管了回环流量并转发到远端主机。看到警告后立即停止操作，改用真实网卡 IP 或排查代理规则。 |
-| **`ps:` 复杂命令触发策略拦截** | 长命令行或含 `$_`、`try/catch`、多层管道易触发 EDR / SRP 规则。改用 `!run <脚本.ps1>` 落盘执行。 |
-| **每条命令 `cd` / `set` 状态不保留** | 每条命令均为独立子进程。切换目录请使用 `!cd`，复杂多步状态逻辑请放入 `!run` 脚本。 |
-| **命令输出只返回「已写入 ...axon-out-*.txt」** | 输出超过 `-max-output` 阈值已自动流式落盘。使用 `!grep` 在目标机过滤或 `!download` 取回，也可调大 `-max-output`。 |
-| **macOS 提示“无法验证开发者”或拒绝运行** | 二进制经浏览器/隔空投送携带隔离属性，执行 `chmod +x ./axon && xattr -dr com.apple.quarantine ./axon`。 |
-| **端口探测导致被控端记录一条“命令 0”空会话** | `Test-NetConnection` 等探活会建立完整 TCP 连接后立刻断开，属正常审计记录。 |
-| **需要更高权限读取安全日志或改系统配置** | 会话继承目标机启动进程权限，无法在既有会话中原地提权；需以管理员身份重启目标机侧 `axon.exe`。 |
-| **与旧版混用兼容性** | 控制端兼容 v0.1.x–v0.3.x 及历史 v1.0.x 明文 agent（自动降级解析旧 Hello 并跳过 `0x51` 身份帧）；启用 `-secret` 时需两端均为 `v0.4.0+`。 |
+| **Binary fails to launch on Windows Server 2012 R2** | Built with Go 1.21+ (`PE Subsystem 10.0`). Rebuild `amd64` or `386` using Go 1.20.x. |
+| **`compile: version does not match go tool version`** | Global `GOROOT` points to a newer Go while invoking Go 1.20. Set `$env:GOROOT` temporarily during 1.20 builds and clear it afterward. |
+| **`proxy_redirect` warning when connecting to `127.0.0.1`** | A local transparent proxy hijacked loopback traffic to another host. Stop immediately and verify network/proxy rules. |
+| **`ps:` command blocked by policy rule** | Complex inline PowerShell (`$_`, `try/catch`, deep pipelines) triggered EDR/SRP. Use `!run <script.ps1>` instead. |
+| **`cd` or `set` does not persist across commands** | Every command runs in a fresh child process. Use `!cd` for directory changes or `!run` for multi-step scripts. |
+| **Output returns a temp file path (`axon-out-*.txt`)** | Output exceeded `-max-output` and spilled to disk. Filter remotely with `!grep` or fetch with `!download`. |
+| **macOS blocks binary execution** | Quarantine attribute set by browser/AirDrop. Run `chmod +x ./axon && xattr -dr com.apple.quarantine ./axon`. |
+| **Empty session with `0 commands` in target trace** | Port probes (e.g., `Test-NetConnection`) complete a TCP handshake and disconnect immediately; expected behavior. |
+| **Access denied on security logs or system settings** | Sessions inherit the launching process token and cannot elevate in place. Restart target `axon.exe` from an Administrator console. |
+| **Mixed-version compatibility** | Controllers support legacy `v0.1.x`–`v0.3.x` and `v1.0.x` plaintext agents automatically; `-secret` encrypted transport requires `v0.4.0+` on both ends. |
 
 ---
 
